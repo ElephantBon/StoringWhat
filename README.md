@@ -43,7 +43,7 @@ time a save loads.
 | Show on         | Storage buildings | or *Every building with storage* (generators, Electrolyzers, fabricators...) |
 | Max item lines  | 6                 | item types listed per building                                     |
 | Show "Empty"    | Off               | storage buildings with nothing inside say so                       |
-| Item text color | A8B0BC            | stored-item line color (`RRGGBB` or `#RRGGBB`)                    |
+| Item text color | 32CD32            | stored-item line color                                             |
 
 "Storage buildings" means buildings with one of these components: `StorageLocker`,
 `StorageLockerSmart`, `Refrigerator`, `RationBox`, `Reservoir`, `SmartReservoir`,

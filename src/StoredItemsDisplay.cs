@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using HarmonyLib;
@@ -125,10 +126,38 @@ namespace StoringWhat
         {
             switch (kind)
             {
-                case AmountKind.Calories: return GameUtil.GetFormattedCalories(amount);
-                case AmountKind.Units: return GameUtil.GetFormattedUnits(amount);
-                default: return GameUtil.GetFormattedMass(amount);
+                case AmountKind.Calories:
+                    return CleanFormattedAmount(GameUtil.GetFormattedCalories(amount), roundMassWhenBraced: false);
+                case AmountKind.Units:
+                    return CleanFormattedAmount(GameUtil.GetFormattedUnits(amount), roundMassWhenBraced: false);
+                default:
+                    return CleanFormattedAmount(GameUtil.GetFormattedMass(amount), roundMassWhenBraced: true);
             }
+        }
+
+        private static string CleanFormattedAmount(string formatted, bool roundMassWhenBraced)
+        {
+            if (string.IsNullOrEmpty(formatted)) return formatted;
+
+            bool hadBraces = formatted.IndexOf('{') >= 0 || formatted.IndexOf('}') >= 0;
+            string cleaned = formatted.Replace("{", "").Replace("}", "");
+
+            if (!roundMassWhenBraced || !hadBraces)
+                return cleaned;
+
+            int space = cleaned.IndexOf(' ');
+            if (space <= 0) return cleaned;
+
+            string numberPart = cleaned.Substring(0, space);
+            string unitPart = cleaned.Substring(space);
+
+            if (unitPart.Trim().Equals("kg", StringComparison.OrdinalIgnoreCase) &&
+                float.TryParse(numberPart, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var value))
+            {
+                return Mathf.Round(value).ToString("0", CultureInfo.InvariantCulture) + unitPart;
+            }
+
+            return cleaned;
         }
 
         internal static string FormatLine(string name, AmountKind kind, float amount)
