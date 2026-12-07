@@ -170,13 +170,26 @@ namespace StoringWhat
             "CritterEgg", "CreatureEgg", "Egg",
         };
 
+        private static readonly string[] MassCategoryTagNames =
+        {
+            "Organic", "Liquifiable", "Solid", "Liquid", "Gas",
+        };
+
         private static readonly HashSet<Tag> unitTypeTags = new HashSet<Tag>();
+        private static readonly HashSet<Tag> massCategoryTags = new HashSet<Tag>();
         private static bool unitTypeTagsResolved;
 
         private static bool IsExplicitUnitType(KPrefabID id)
         {
             if (id == null) return false;
             EnsureUnitTypeTags();
+
+            // Category first: if the item is in a mass-oriented category (for example Organic),
+            // treat it as mass even if it also has an extra unit-related tag.
+            foreach (var massTag in massCategoryTags)
+                if (id.HasTag(massTag))
+                    return false;
+
             foreach (var unitTag in unitTypeTags)
                 if (id.HasTag(unitTag))
                     return true;
@@ -189,6 +202,17 @@ namespace StoringWhat
             unitTypeTagsResolved = true;
 
             var gameTagsType = typeof(GameTags);
+
+            foreach (var tagName in MassCategoryTagNames)
+            {
+                massCategoryTags.Add(new Tag(tagName));
+                var field = AccessTools.Field(gameTagsType, tagName);
+                if (field == null || field.FieldType != typeof(Tag))
+                    continue;
+                try { massCategoryTags.Add((Tag)field.GetValue(null)); }
+                catch { }
+            }
+
             foreach (var tagName in UnitTypeTagNames)
             {
                 unitTypeTags.Add(new Tag(tagName));
@@ -686,7 +710,8 @@ namespace StoringWhat
             {
                 wantExtra = MoreStatus;
                 int rest = sorted.Count - count;
-                extra.text = "+" + rest + " more item type" + (rest == 1 ? "" : "s");
+                string color = NormalizeColor(opts.ItemTextColor);
+                extra.text = "<color=#" + color + ">+" + rest + " more item type" + (rest == 1 ? "" : "s") + "</color>";
             }
 
             if (same && wantExtra == extraStatus) return;
