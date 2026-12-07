@@ -12,9 +12,8 @@ Liquid Reservoir
   ⓘ Polluted Water: 3,512.4 kg
 ```
 
-- Food is shown in kcal, countable things (eggs, seeds, critters, ...) in units, everything else in mass.
+- Food is shown in kcal. Units are used only for boosters, industrial ingredients/products, medical supplies/medicine, power banks, seeds, tech components, clothing, and critter eggs. Everything else is shown in mass.
 - Item types are sorted by mass, largest first. Past the line limit you get "+N more item types".
-- Empty storage buildings say "Stored: nothing".
 - Lines update right away when something goes in or out, and at the configured interval otherwise
   (tanks fill in place).
 
@@ -38,13 +37,13 @@ converters are registered only if it's installed.
 Open them with the mod's **Options** button in the main-menu **Mods** screen. They're read each
 time a save loads.
 
-| Option               | Default           |                                                                    |
-|----------------------|-------------------|--------------------------------------------------------------------|
-| Show on              | Storage buildings | or *Every building with storage* (generators, Electrolyzers, fabricators...) |
-| Max item lines       | 6                 | item types listed per building                                     |
-| Show "Empty"         | Off               | storage buildings with nothing inside say so                       |
-| Refresh interval (s) | 1                 | periodic refresh when content changes in place                     |
-| Item text color      | 32CD32            | stored-item line color                                             |
+| Option                    | Default           |                                                                    |
+|---------------------------|-------------------|--------------------------------------------------------------------|
+| Show on                   | Storage buildings | or *Every building with storage* (generators, Electrolyzers, fabricators...) |
+| Max item lines            | 6                 | item types listed per building                                     |
+| Show filters              | On                | for filtered storages, also list selected filter item types at zero amount |
+| Refresh interval (s)      | 1                 | periodic refresh when content changes in place                     |
+| Item text color           | 32CD32            | stored-item line color                                             |
 
 "Storage buildings" means buildings with one of these components: `StorageLocker`,
 `StorageLockerSmart`, `Refrigerator`, `RationBox`, `Reservoir`, `SmartReservoir`,
@@ -70,7 +69,8 @@ Log: `%USERPROFILE%\AppData\LocalLow\Klei\Oxygen Not Included\Player.log` (lines
   qualifying buildings that have a `Storage` (nothing is saved, so removing the mod is safe).
 - Each refresh adds up `Storage.items` by `KPrefabID.PrefabTag` across the building's storages
   (only those with `showInUI`, unless none have it). Amounts come from `Edible.Calories`,
-  `PrimaryElement.Units` (if `Assets.IsTagCountable`) or `PrimaryElement.Mass`.
+  `PrimaryElement.Units` (for boosters, industrial ingredients/products, medical supplies/medicine,
+  power banks, seeds, tech components, clothing, and critter eggs) or `PrimaryElement.Mass`.
 - One `StatusItem` per item type (ID `StoringWhat_<tag>`, no world icon) is added to the
   `KSelectable`. Its text comes from `resolveStringCallback`, so amount changes don't need the
   item re-added. Status items are only re-added when the set or order of item types changes.

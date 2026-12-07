@@ -23,14 +23,14 @@ namespace StoringWhat
         [JsonProperty]
         public BuildingScope Scope { get; set; }
 
+        [Option("Show filters", "For filtered storages, also list selected filter item types even when they are currently at zero amount.")]
+        [JsonProperty]
+        public bool ShowFilters { get; set; }
+
         [Option("Max item lines", "Item types listed per building. The rest are summed up as \"+N more\".")]
         [Limit(1, 30)]
         [JsonProperty]
         public int MaxLines { get; set; }
-
-        [Option("Show \"Empty\"", "Storage buildings with nothing in them say so.")]
-        [JsonProperty]
-        public bool ShowEmpty { get; set; }
 
         [Option("Refresh interval (s)", "How often to refresh amounts when storage content changes in place (like liquids/gases).")]
         [Limit(1, 10)]
@@ -44,8 +44,8 @@ namespace StoringWhat
         public StoringWhatOptions()
         {
             Scope = BuildingScope.StorageBuildings;
+            ShowFilters = true;
             MaxLines = 6;
-            ShowEmpty = false;
             RefreshIntervalSeconds = 1;
             ItemTextColor = "A8B0BC";
         }
