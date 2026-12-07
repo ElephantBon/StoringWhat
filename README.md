@@ -15,8 +15,8 @@ Liquid Reservoir
 - Food is shown in kcal, countable things (eggs, seeds, critters, ...) in units, everything else in mass.
 - Item types are sorted by mass, largest first. Past the line limit you get "+N more item types".
 - Empty storage buildings say "Stored: nothing".
-- Lines update right away when something goes in or out, and once a second otherwise (tanks fill
-  in place).
+- Lines update right away when something goes in or out, and at the configured interval otherwise
+  (tanks fill in place).
 
 ## Better Info Cards
 
@@ -38,12 +38,13 @@ converters are registered only if it's installed.
 Open them with the mod's **Options** button in the main-menu **Mods** screen. They're read each
 time a save loads.
 
-| Option          | Default           |                                                                    |
-|-----------------|-------------------|--------------------------------------------------------------------|
-| Show on         | Storage buildings | or *Every building with storage* (generators, Electrolyzers, fabricators...) |
-| Max item lines  | 6                 | item types listed per building                                     |
-| Show "Empty"    | Off               | storage buildings with nothing inside say so                       |
-| Item text color | 32CD32            | stored-item line color                                             |
+| Option               | Default           |                                                                    |
+|----------------------|-------------------|--------------------------------------------------------------------|
+| Show on              | Storage buildings | or *Every building with storage* (generators, Electrolyzers, fabricators...) |
+| Max item lines       | 6                 | item types listed per building                                     |
+| Show "Empty"         | Off               | storage buildings with nothing inside say so                       |
+| Refresh interval (s) | 1                 | periodic refresh when content changes in place                     |
+| Item text color      | 32CD32            | stored-item line color                                             |
 
 "Storage buildings" means buildings with one of these components: `StorageLocker`,
 `StorageLockerSmart`, `Refrigerator`, `RationBox`, `Reservoir`, `SmartReservoir`,

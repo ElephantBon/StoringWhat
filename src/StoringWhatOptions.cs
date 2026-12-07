@@ -32,6 +32,11 @@ namespace StoringWhat
         [JsonProperty]
         public bool ShowEmpty { get; set; }
 
+        [Option("Refresh interval (s)", "How often to refresh amounts when storage content changes in place (like liquids/gases).")]
+        [Limit(1, 10)]
+        [JsonProperty]
+        public int RefreshIntervalSeconds { get; set; }
+
         [Option("Item text color", "Hex color for stored-item lines (RRGGBB or #RRGGBB).")]
         [JsonProperty]
         public string ItemTextColor { get; set; }
@@ -41,6 +46,7 @@ namespace StoringWhat
             Scope = BuildingScope.StorageBuildings;
             MaxLines = 6;
             ShowEmpty = false;
+            RefreshIntervalSeconds = 1;
             ItemTextColor = "A8B0BC";
         }
 

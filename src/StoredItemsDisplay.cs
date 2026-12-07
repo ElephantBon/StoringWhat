@@ -224,8 +224,9 @@ namespace StoringWhat
 
         public void Sim200ms(float dt)
         {
-            // Immediately after a change, and once a second anyway (liquids and gases change mass in place).
-            if (dirty || ++ticks >= 5) Refresh();
+            // Immediately after a change, and at the configured interval anyway (liquids and gases change mass in place).
+            int intervalTicks = Mathf.Clamp(StoringWhatOptions.Current.RefreshIntervalSeconds, 1, 10) * 5;
+            if (dirty || ++ticks >= intervalTicks) Refresh();
         }
 
         private void Refresh()
