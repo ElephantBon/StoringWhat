@@ -314,6 +314,34 @@ namespace StoringWhat
             }
         }
 
+        private string BuildFilterSignature()
+        {
+            var tags = new List<string>();
+            foreach (var tag in EnumerateAllowedFilteredTags())
+            {
+                if (!IsDisplayableFilterTag(tag) || string.IsNullOrEmpty(tag.Name))
+                    continue;
+                tags.Add(tag.Name);
+            }
+
+            if (tags.Count == 0)
+                return string.Empty;
+
+            tags.Sort(StringComparer.Ordinal);
+            var sb = new StringBuilder();
+            string previous = null;
+            foreach (var name in tags)
+            {
+                if (string.Equals(name, previous, StringComparison.Ordinal))
+                    continue;
+                if (sb.Length > 0)
+                    sb.Append('|');
+                sb.Append(name);
+                previous = name;
+            }
+            return sb.ToString();
+        }
+
         private IEnumerable<Tag> EnumerateAllowedFilteredTags()
         {
             foreach (var component in GetComponentsInChildren<Component>(true))
@@ -494,6 +522,9 @@ namespace StoringWhat
         private KSelectable selectable;
         private bool dirty = true;
         private int ticks;
+        private bool filterTagsDirty = true;
+        private string filterSignature;
+        private readonly HashSet<Tag> allowedFilteredTags = new HashSet<Tag>();
 
         // Lines currently shown, in display order.
         private readonly List<StoredLine> shown = new List<StoredLine>();
@@ -524,6 +555,17 @@ namespace StoringWhat
 
         public void Sim200ms(float dt)
         {
+            if (StoringWhatOptions.Current.ShowFilters && selectable != null && selectable.IsSelected)
+            {
+                string signature = BuildFilterSignature();
+                if (!string.Equals(signature, filterSignature, StringComparison.Ordinal))
+                {
+                    filterSignature = signature;
+                    filterTagsDirty = true;
+                    dirty = true;
+                }
+            }
+
             // Immediately after a change, and at the configured interval anyway (liquids and gases change mass in place).
             int intervalTicks = Mathf.Clamp(StoringWhatOptions.Current.RefreshIntervalSeconds, 1, 10) * 5;
             if (dirty || ++ticks >= intervalTicks) Refresh();
@@ -549,8 +591,6 @@ namespace StoringWhat
         private void Collect()
         {
             foreach (var line in lines.Values) { line.amount = 0f; line.mass = 0f; }
-
-            var allowed = new HashSet<Tag>();
 
             foreach (var storage in storages)
             {
@@ -583,11 +623,24 @@ namespace StoringWhat
             }
 
             if (StoringWhatOptions.Current.ShowFilters)
-                CollectAllowedFilteredTags(allowed);
+            {
+                if (filterTagsDirty)
+                {
+                    allowedFilteredTags.Clear();
+                    CollectAllowedFilteredTags(allowedFilteredTags);
+                    filterTagsDirty = false;
+                }
+            }
+            else if (allowedFilteredTags.Count > 0)
+            {
+                allowedFilteredTags.Clear();
+                filterTagsDirty = true;
+                filterSignature = null;
+            }
 
             sorted.Clear();
             foreach (var line in lines.Values)
-                if (line.mass > 0f || line.amount > 0f || allowed.Contains(line.tag)) sorted.Add(line);
+                if (line.mass > 0f || line.amount > 0f || allowedFilteredTags.Contains(line.tag)) sorted.Add(line);
             sorted.Sort((a, b) =>
             {
                 int c = b.mass.CompareTo(a.mass);
@@ -646,6 +699,7 @@ namespace StoringWhat
                 if (extra.handle != Guid.Empty) selectable.RemoveStatusItem(extra.handle);
             }
             shown.Clear();
+            allowedFilteredTags.Clear();
             base.OnCleanUp();
         }
     }
