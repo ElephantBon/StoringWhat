@@ -553,8 +553,26 @@ namespace StoringWhat
             dirty = true;
         }
 
+        private bool IsInCurrentView()
+        {
+            if (selectable != null && selectable.IsSelected)
+                return true;
+
+            var cam = Camera.main;
+            if (cam == null)
+                return true;
+
+            Vector3 viewport = cam.WorldToViewportPoint(transform.position);
+            return viewport.z > 0f &&
+                viewport.x >= -0.05f && viewport.x <= 1.05f &&
+                viewport.y >= -0.05f && viewport.y <= 1.05f;
+        }
+
         public void Sim200ms(float dt)
         {
+            if (!IsInCurrentView())
+                return;
+
             if (StoringWhatOptions.Current.ShowFilters && selectable != null && selectable.IsSelected)
             {
                 string signature = BuildFilterSignature();
