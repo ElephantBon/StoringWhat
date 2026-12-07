@@ -46,6 +46,12 @@ namespace StoringWhat
             "CargoBay", "CargoBayCluster", "ModularLaunchpadPort", "TreeFilterable",
         };
 
+        private static readonly HashSet<string> SuitDeckTypes = new HashSet<string>
+        {
+            "SuitLocker", "AtmoSuitLocker", "LeadSuitLocker", "OxygenMaskLocker", "JetSuitLocker", "JetPackLocker",
+            "SuitMarker", "AtmoSuitMarker", "LeadSuitMarker", "OxygenMaskMarker", "JetSuitMarker", "JetPackMarker",
+        };
+
         private static FieldInfo showInUIField;
         private static bool resolved;
 
@@ -55,6 +61,8 @@ namespace StoringWhat
             try
             {
                 if (go == null || go.GetComponent<Storage>() == null || go.GetComponent<KSelectable>() == null)
+                    return;
+                if (IsSuitDeck(go))
                     return;
                 bool storageBuilding = IsStorageBuilding(go);
                 if (!storageBuilding && StoringWhatOptions.Current.Scope != BuildingScope.AllWithStorage)
@@ -71,6 +79,14 @@ namespace StoringWhat
         {
             foreach (var c in go.GetComponents<Component>())
                 if (c != null && StorageBuildingTypes.Contains(c.GetType().Name))
+                    return true;
+            return false;
+        }
+
+        private static bool IsSuitDeck(GameObject go)
+        {
+            foreach (var c in go.GetComponents<Component>())
+                if (c != null && SuitDeckTypes.Contains(c.GetType().Name))
                     return true;
             return false;
         }
