@@ -91,6 +91,38 @@ namespace StoringWhat
             return false;
         }
 
+        private static bool IsMeteorBlasterBuilding(GameObject go)
+        {
+            if (go == null)
+                return false;
+
+            var prefabId = go.GetComponent<KPrefabID>();
+            string tagName = prefabId != null ? prefabId.PrefabTag.Name : null;
+            if (!string.IsNullOrEmpty(tagName) &&
+                (tagName.IndexOf("MeteorBlaster", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 tagName.IndexOf("Blastshot", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+
+            string objectName = go.name;
+            if (!string.IsNullOrEmpty(objectName) &&
+                (objectName.IndexOf("MeteorBlaster", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 objectName.IndexOf("Blastshot", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+
+            foreach (var c in go.GetComponents<Component>())
+            {
+                if (c == null)
+                    continue;
+                string componentTypeName = c.GetType().Name;
+                if (componentTypeName.IndexOf("MeteorBlaster", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+                if (componentTypeName.IndexOf("TargetSelection", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Storage.showInUI: false for purely internal storages. Missing field = shown.</summary>
         private static bool ShownInUI(Storage s)
         {
@@ -281,6 +313,8 @@ namespace StoringWhat
             if (n.IndexOf("accept", StringComparison.Ordinal) >= 0) return false;
             if (n.IndexOf("allow", StringComparison.Ordinal) >= 0) return false;
             if (n.IndexOf("candidate", StringComparison.Ordinal) >= 0) return false;
+            if (n.IndexOf("target", StringComparison.Ordinal) >= 0) return false;
+            if (n.IndexOf("meteor", StringComparison.Ordinal) >= 0) return false;
             return n.IndexOf("select", StringComparison.Ordinal) >= 0 || n.IndexOf("filter", StringComparison.Ordinal) >= 0;
         }
 
@@ -339,6 +373,12 @@ namespace StoringWhat
             if (n.Equals("Gas", StringComparison.OrdinalIgnoreCase))
                 return false;
 
+            var prefab = Assets.GetPrefab(tag);
+            if (prefab == null)
+                return false;
+            if (prefab.GetComponent<Pickupable>() == null)
+                return false;
+
             return true;
         }
 
@@ -388,8 +428,13 @@ namespace StoringWhat
             {
                 if (component == null)
                     continue;
-                if (component.GetType().Name.IndexOf("Filter", StringComparison.OrdinalIgnoreCase) < 0)
+
+                string componentTypeName = component.GetType().Name;
+                if (componentTypeName.IndexOf("Filter", StringComparison.OrdinalIgnoreCase) < 0)
                     continue;
+                if (componentTypeName.IndexOf("Target", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+
                 foreach (var tag in ExtractFilterTags(component))
                     yield return tag;
             }
@@ -564,6 +609,7 @@ namespace StoringWhat
         private int ticks;
         private bool filterTagsDirty = true;
         private string filterSignature;
+        private bool suppressFilterStatusTags;
         private readonly HashSet<Tag> allowedFilteredTags = new HashSet<Tag>();
 
         // Lines currently shown, in display order.
@@ -579,6 +625,7 @@ namespace StoringWhat
         {
             base.OnSpawn();
             selectable = GetComponent<KSelectable>();
+            suppressFilterStatusTags = IsMeteorBlasterBuilding(gameObject);
             var all = GetComponents<Storage>();
             var visible = new List<Storage>();
             foreach (var s in all)
@@ -613,7 +660,7 @@ namespace StoringWhat
             if (!IsInCurrentView())
                 return;
 
-            if (StoringWhatOptions.Current.ShowFilters && selectable != null && selectable.IsSelected)
+            if (!suppressFilterStatusTags && StoringWhatOptions.Current.ShowFilters && selectable != null && selectable.IsSelected)
             {
                 string signature = BuildFilterSignature();
                 if (!string.Equals(signature, filterSignature, StringComparison.Ordinal))
@@ -680,7 +727,7 @@ namespace StoringWhat
                 }
             }
 
-            if (StoringWhatOptions.Current.ShowFilters)
+            if (!suppressFilterStatusTags && StoringWhatOptions.Current.ShowFilters)
             {
                 if (filterTagsDirty)
                 {
