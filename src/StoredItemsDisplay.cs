@@ -35,6 +35,8 @@ namespace StoringWhat
     public sealed class StoredItemsDisplay : KMonoBehaviour, ISim200ms
     {
         private const string Prefix = "zzzz_StoringWhat_";
+        private const bool PerformanceLogEnabled = false;
+        private const long BadPerformanceThresholdMs = 5;
 
         // ------------------------------------------------------------------ attaching
 
@@ -763,6 +765,8 @@ namespace StoringWhat
             dirty = false;
             ticks = 0;
             if (selectable == null || storages == null) return;
+
+            var stopwatch = PerformanceLogEnabled ? System.Diagnostics.Stopwatch.StartNew() : null;
             try
             {
                 Collect();
@@ -771,6 +775,15 @@ namespace StoringWhat
             catch (Exception e)
             {
                 Debug.LogWarning("[StoringWhat] refresh failed on " + gameObject.name + ": " + e);
+            }
+            finally
+            {
+                if (stopwatch != null)
+                {
+                    stopwatch.Stop();
+                    bool isBad = stopwatch.ElapsedMilliseconds >= BadPerformanceThresholdMs;
+                    Debug.Log("[StoringWhat] refresh " + (isBad ? "BAD" : "GOOD") + " on " + gameObject.name + " took " + stopwatch.ElapsedMilliseconds + "ms (threshold " + BadPerformanceThresholdMs + "ms)");
+                }
             }
         }
 
