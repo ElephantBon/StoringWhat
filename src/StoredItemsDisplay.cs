@@ -274,7 +274,11 @@ namespace StoringWhat
 
         internal static string FormatLine(string name, AmountKind kind, float amount)
         {
-            string color = NormalizeColor(StoringWhatOptions.Current.ItemTextColor);
+            return FormatLine(name, kind, amount, NormalizeColor(StoringWhatOptions.Current.ItemTextColor));
+        }
+
+        private static string FormatLine(string name, AmountKind kind, float amount, string color)
+        {
             return "<color=#" + color + ">" + name + ": " + FormatAmount(kind, amount) + "</color>";
         }
 
@@ -305,6 +309,17 @@ namespace StoringWhat
             "storageFilters", "StorageFilters", "filters", "Filters",
             "acceptedTagSet", "AcceptedTagSet", "acceptedTags", "AcceptedTags",
         };
+
+        private sealed class FilterTypeReaders
+        {
+            public FieldInfo[] namedFields;
+            public PropertyInfo[] namedProperties;
+            public FieldInfo[] selectionFields;
+            public PropertyInfo[] selectionProperties;
+            public MethodInfo[] selectionMethods;
+        }
+
+        private static readonly Dictionary<Type, FilterTypeReaders> filterTypeReadersCache = new Dictionary<Type, FilterTypeReaders>();
 
         private static bool IsFilterSelectionName(string name)
         {
@@ -424,6 +439,24 @@ namespace StoringWhat
 
         private IEnumerable<Tag> EnumerateAllowedFilteredTags()
         {
+            EnsureFilterComponents();
+            foreach (var component in filterComponents)
+            {
+                if (component == null)
+                    continue;
+
+                foreach (var tag in ExtractFilterTags(component))
+                    yield return tag;
+            }
+        }
+
+        private void EnsureFilterComponents()
+        {
+            if (filterComponentsResolved)
+                return;
+
+            filterComponentsResolved = true;
+            filterComponents.Clear();
             foreach (var component in GetComponentsInChildren<Component>(true))
             {
                 if (component == null)
@@ -435,9 +468,58 @@ namespace StoringWhat
                 if (componentTypeName.IndexOf("Target", StringComparison.OrdinalIgnoreCase) >= 0)
                     continue;
 
-                foreach (var tag in ExtractFilterTags(component))
-                    yield return tag;
+                filterComponents.Add(component);
             }
+        }
+
+        private static FilterTypeReaders GetFilterTypeReaders(Type type)
+        {
+            if (filterTypeReadersCache.TryGetValue(type, out var cached))
+                return cached;
+
+            var readers = new FilterTypeReaders();
+            var namedFields = new List<FieldInfo>();
+            var namedProperties = new List<PropertyInfo>();
+            var selectionFields = new List<FieldInfo>();
+            var selectionProperties = new List<PropertyInfo>();
+            var selectionMethods = new List<MethodInfo>();
+
+            foreach (var name in FilterMemberNames)
+            {
+                var field = AccessTools.Field(type, name);
+                if (field != null)
+                    namedFields.Add(field);
+
+                var property = AccessTools.Property(type, name);
+                if (property != null && property.GetIndexParameters().Length == 0)
+                    namedProperties.Add(property);
+            }
+
+            foreach (var field in AccessTools.GetDeclaredFields(type))
+            {
+                if (IsFilterSelectionName(field.Name))
+                    selectionFields.Add(field);
+            }
+
+            foreach (var property in AccessTools.GetDeclaredProperties(type))
+            {
+                if (IsFilterSelectionName(property.Name) && property.GetIndexParameters().Length == 0)
+                    selectionProperties.Add(property);
+            }
+
+            foreach (var method in AccessTools.GetDeclaredMethods(type))
+            {
+                if (IsFilterSelectionName(method.Name) && method.GetParameters().Length == 0)
+                    selectionMethods.Add(method);
+            }
+
+            readers.namedFields = namedFields.ToArray();
+            readers.namedProperties = namedProperties.ToArray();
+            readers.selectionFields = selectionFields.ToArray();
+            readers.selectionProperties = selectionProperties.ToArray();
+            readers.selectionMethods = selectionMethods.ToArray();
+            filterTypeReadersCache[type] = readers;
+            return readers;
         }
 
         private static IEnumerable<Tag> ExtractFilterTags(object source)
@@ -445,38 +527,14 @@ namespace StoringWhat
             if (source == null)
                 yield break;
 
-            Type type = source.GetType();
+            var readers = GetFilterTypeReaders(source.GetType());
 
-            foreach (var name in FilterMemberNames)
-            {
-                var field = AccessTools.Field(type, name);
-                if (field != null)
-                    foreach (var tag in UnpackSelectedTags(field.GetValue(source)))
-                        yield return tag;
-
-                var property = AccessTools.Property(type, name);
-                if (property != null && property.GetIndexParameters().Length == 0)
-                {
-                    object value = null;
-                    try { value = property.GetValue(source, null); }
-                    catch { }
-                    foreach (var tag in UnpackSelectedTags(value))
-                        yield return tag;
-                }
-            }
-
-            foreach (var field in AccessTools.GetDeclaredFields(type))
-            {
-                if (!IsFilterSelectionName(field.Name))
-                    continue;
+            foreach (var field in readers.namedFields)
                 foreach (var tag in UnpackSelectedTags(field.GetValue(source)))
                     yield return tag;
-            }
 
-            foreach (var property in AccessTools.GetDeclaredProperties(type))
+            foreach (var property in readers.namedProperties)
             {
-                if (!IsFilterSelectionName(property.Name) || property.GetIndexParameters().Length != 0)
-                    continue;
                 object value = null;
                 try { value = property.GetValue(source, null); }
                 catch { }
@@ -484,10 +542,21 @@ namespace StoringWhat
                     yield return tag;
             }
 
-            foreach (var method in AccessTools.GetDeclaredMethods(type))
+            foreach (var field in readers.selectionFields)
+                foreach (var tag in UnpackSelectedTags(field.GetValue(source)))
+                    yield return tag;
+
+            foreach (var property in readers.selectionProperties)
             {
-                if (!IsFilterSelectionName(method.Name) || method.GetParameters().Length != 0)
-                    continue;
+                object value = null;
+                try { value = property.GetValue(source, null); }
+                catch { }
+                foreach (var tag in UnpackSelectedTags(value))
+                    yield return tag;
+            }
+
+            foreach (var method in readers.selectionMethods)
+            {
                 object value = null;
                 try { value = method.Invoke(source, null); }
                 catch { }
@@ -603,6 +672,13 @@ namespace StoringWhat
 
         // ------------------------------------------------------------------ per building
 
+        private struct ItemComponentCacheEntry
+        {
+            public KPrefabID id;
+            public PrimaryElement pe;
+            public Edible edible;
+        }
+
         private Storage[] storages;
         private KSelectable selectable;
         private bool dirty = true;
@@ -610,7 +686,9 @@ namespace StoringWhat
         private bool filterTagsDirty = true;
         private string filterSignature;
         private bool suppressFilterStatusTags;
+        private bool filterComponentsResolved;
         private readonly HashSet<Tag> allowedFilteredTags = new HashSet<Tag>();
+        private readonly List<Component> filterComponents = new List<Component>();
 
         // Lines currently shown, in display order.
         private readonly List<StoredLine> shown = new List<StoredLine>();
@@ -620,12 +698,14 @@ namespace StoringWhat
         // Every item type this building has held (one line object each, reused), and this refresh's result.
         private readonly Dictionary<Tag, StoredLine> lines = new Dictionary<Tag, StoredLine>();
         private readonly List<StoredLine> sorted = new List<StoredLine>();
+        private readonly Dictionary<int, ItemComponentCacheEntry> itemComponentCache = new Dictionary<int, ItemComponentCacheEntry>();
 
         protected override void OnSpawn()
         {
             base.OnSpawn();
             selectable = GetComponent<KSelectable>();
             suppressFilterStatusTags = IsMeteorBlasterBuilding(gameObject);
+            filterComponentsResolved = false;
             var all = GetComponents<Storage>();
             var visible = new List<Storage>();
             foreach (var s in all)
@@ -657,6 +737,10 @@ namespace StoringWhat
 
         public void Sim200ms(float dt)
         {
+            int intervalTicks = Mathf.Clamp(StoringWhatOptions.Current.RefreshIntervalSeconds, 1, 10) * 5;
+            if (!dirty && ++ticks < intervalTicks)
+                return;
+
             if (!IsInCurrentView())
                 return;
 
@@ -671,9 +755,7 @@ namespace StoringWhat
                 }
             }
 
-            // Immediately after a change, and at the configured interval anyway (liquids and gases change mass in place).
-            int intervalTicks = Mathf.Clamp(StoringWhatOptions.Current.RefreshIntervalSeconds, 1, 10) * 5;
-            if (dirty || ++ticks >= intervalTicks) Refresh();
+            Refresh();
         }
 
         private void Refresh()
@@ -697,33 +779,53 @@ namespace StoringWhat
         {
             foreach (var line in lines.Values) { line.amount = 0f; line.mass = 0f; }
 
+            if (itemComponentCache.Count > 8192)
+                itemComponentCache.Clear();
+
             foreach (var storage in storages)
             {
                 if (storage == null || storage.items == null) continue;
                 foreach (var item in storage.items)
                 {
                     if (item == null) continue;
-                    var id = item.GetComponent<KPrefabID>();
-                    var pe = item.GetComponent<PrimaryElement>();
-                    if (id == null || pe == null) continue;
-                    Tag tag = id.PrefabTag;
+
+                    int itemId = item.GetInstanceID();
+                    if (!itemComponentCache.TryGetValue(itemId, out var cache) || cache.id == null || cache.pe == null)
+                    {
+                        cache.id = item.GetComponent<KPrefabID>();
+                        cache.pe = item.GetComponent<PrimaryElement>();
+                        cache.edible = null;
+                        itemComponentCache[itemId] = cache;
+                    }
+
+                    if (cache.id == null || cache.pe == null)
+                    {
+                        itemComponentCache.Remove(itemId);
+                        continue;
+                    }
+
+                    Tag tag = cache.id.PrefabTag;
 
                     if (!lines.TryGetValue(tag, out var line))
                     {
-                        line = CreateLine(tag, item, id);
+                        line = CreateLine(tag, item, cache.id);
                         lines[tag] = line;
                     }
 
                     switch (line.kind)
                     {
                         case AmountKind.Calories:
-                            var food = item.GetComponent<Edible>();
-                            if (food != null) line.amount += food.Calories;
+                            if (cache.edible == null)
+                            {
+                                cache.edible = item.GetComponent<Edible>();
+                                itemComponentCache[itemId] = cache;
+                            }
+                            if (cache.edible != null) line.amount += cache.edible.Calories;
                             break;
-                        case AmountKind.Units: line.amount += pe.Units; break;
-                        default: line.amount += pe.Mass; break;
+                        case AmountKind.Units: line.amount += cache.pe.Units; break;
+                        default: line.amount += cache.pe.Mass; break;
                     }
-                    line.mass += pe.Mass;
+                    line.mass += cache.pe.Mass;
                 }
             }
 
@@ -759,9 +861,13 @@ namespace StoringWhat
             var opts = StoringWhatOptions.Current;
             int max = Mathf.Clamp(opts.MaxLines, 1, 30);
             int count = Mathf.Min(sorted.Count, max);
+            string color = NormalizeColor(opts.ItemTextColor);
 
-            foreach (var line in sorted)
-                line.text = FormatLine(line.name, line.kind, line.amount);
+            for (int i = 0; i < count; i++)
+            {
+                var line = sorted[i];
+                line.text = FormatLine(line.name, line.kind, line.amount, color);
+            }
 
             // Same item types in the same order: the text is read live, nothing to re-add.
             bool same = count == shown.Count;
@@ -773,7 +879,6 @@ namespace StoringWhat
             {
                 wantExtra = MoreStatus;
                 int rest = sorted.Count - count;
-                string color = NormalizeColor(opts.ItemTextColor);
                 extra.text = "<color=#" + color + ">+" + rest + " more item type" + (rest == 1 ? "" : "s") + "</color>";
             }
 
@@ -806,6 +911,8 @@ namespace StoringWhat
             }
             shown.Clear();
             allowedFilteredTags.Clear();
+            filterComponents.Clear();
+            itemComponentCache.Clear();
             base.OnCleanUp();
         }
     }
