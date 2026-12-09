@@ -22,6 +22,10 @@ namespace StoringWhat
         public float mass; // for sorting
         public string text;
         public Guid handle;
+
+        // What `text` was last built from, so unchanged lines are not re-formatted.
+        public float textAmount = float.NaN;
+        public string textColor;
     }
 
     /// <summary>
@@ -276,12 +280,26 @@ namespace StoringWhat
 
         internal static string FormatLine(string name, AmountKind kind, float amount)
         {
-            return FormatLine(name, kind, amount, NormalizeColor(StoringWhatOptions.Current.ItemTextColor));
+            return FormatLine(name, kind, amount, CurrentColor(StoringWhatOptions.Current.ItemTextColor));
         }
 
         private static string FormatLine(string name, AmountKind kind, float amount, string color)
         {
             return "<color=#" + color + ">" + name + ": " + FormatAmount(kind, amount) + "</color>";
+        }
+
+        private static string lastRawColor;
+        private static string lastNormalizedColor;
+
+        /// <summary>Normalized color, cached so the same option string yields the same instance.</summary>
+        private static string CurrentColor(string raw)
+        {
+            if (lastNormalizedColor == null || !string.Equals(raw, lastRawColor, StringComparison.Ordinal))
+            {
+                lastRawColor = raw;
+                lastNormalizedColor = NormalizeColor(raw);
+            }
+            return lastNormalizedColor;
         }
 
         private static string NormalizeColor(string raw)
@@ -613,26 +631,53 @@ namespace StoringWhat
             }
         }
 
+        private static readonly string[] SelectedMemberNames = { "selected", "Selected", "isSelected", "IsSelected", "value", "Value" };
+        private static readonly string[] TagMemberNames = { "tag", "Tag", "selectedTag", "SelectedTag", "key", "Key" };
+
+        /// <summary>First field and first index-free property found among a list of member names.</summary>
+        private struct MemberReaders
+        {
+            public FieldInfo field;
+            public PropertyInfo property;
+        }
+
+        private static readonly Dictionary<Type, MemberReaders> selectedReadersCache = new Dictionary<Type, MemberReaders>();
+        private static readonly Dictionary<Type, MemberReaders> tagReadersCache = new Dictionary<Type, MemberReaders>();
+
+        private static MemberReaders GetMemberReaders(Dictionary<Type, MemberReaders> cache, Type type, string[] names)
+        {
+            if (cache.TryGetValue(type, out var readers))
+                return readers;
+
+            foreach (var name in names)
+                if ((readers.field = AccessTools.Field(type, name)) != null)
+                    break;
+            foreach (var name in names)
+                if ((readers.property = AccessTools.Property(type, name)) != null)
+                    break;
+            if (readers.property != null && readers.property.GetIndexParameters().Length != 0)
+                readers.property = null;
+
+            cache[type] = readers;
+            return readers;
+        }
+
         private static bool TryReadSelected(object value, out bool selected)
         {
             selected = false;
             if (value == null)
                 return false;
 
-            Type type = value.GetType();
-            var field = AccessTools.Field(type, "selected") ?? AccessTools.Field(type, "Selected") ??
-                AccessTools.Field(type, "isSelected") ?? AccessTools.Field(type, "IsSelected") ??
-                AccessTools.Field(type, "value") ?? AccessTools.Field(type, "Value");
+            var readers = GetMemberReaders(selectedReadersCache, value.GetType(), SelectedMemberNames);
+            var field = readers.field;
             if (field != null && field.FieldType == typeof(bool))
             {
                 selected = (bool)field.GetValue(value);
                 return true;
             }
 
-            var property = AccessTools.Property(type, "selected") ?? AccessTools.Property(type, "Selected") ??
-                AccessTools.Property(type, "isSelected") ?? AccessTools.Property(type, "IsSelected") ??
-                AccessTools.Property(type, "value") ?? AccessTools.Property(type, "Value");
-            if (property != null && property.PropertyType == typeof(bool) && property.GetIndexParameters().Length == 0)
+            var property = readers.property;
+            if (property != null && property.PropertyType == typeof(bool))
             {
                 try
                 {
@@ -649,20 +694,16 @@ namespace StoringWhat
             if (value == null)
                 yield break;
 
-            Type type = value.GetType();
-            var tagField = AccessTools.Field(type, "tag") ?? AccessTools.Field(type, "Tag") ??
-                AccessTools.Field(type, "selectedTag") ?? AccessTools.Field(type, "SelectedTag") ??
-                AccessTools.Field(type, "key") ?? AccessTools.Field(type, "Key");
+            var readers = GetMemberReaders(tagReadersCache, value.GetType(), TagMemberNames);
+            var tagField = readers.field;
             if (tagField != null)
             {
                 foreach (var tag in UnpackSelectedTags(tagField.GetValue(value)))
                     yield return tag;
             }
 
-            var tagProperty = AccessTools.Property(type, "tag") ?? AccessTools.Property(type, "Tag") ??
-                AccessTools.Property(type, "selectedTag") ?? AccessTools.Property(type, "SelectedTag") ??
-                AccessTools.Property(type, "key") ?? AccessTools.Property(type, "Key");
-            if (tagProperty != null && tagProperty.GetIndexParameters().Length == 0)
+            var tagProperty = readers.property;
+            if (tagProperty != null)
             {
                 object tagValue = null;
                 try { tagValue = tagProperty.GetValue(value, null); }
@@ -722,16 +763,45 @@ namespace StoringWhat
             dirty = true;
         }
 
+        // Visible world rectangle (with a 5% margin), computed once per frame for all buildings.
+        private static int viewFrame = -1;
+        private static Camera viewCamera;
+        private static bool viewOrthographic;
+        private static float viewMinX, viewMinY, viewMaxX, viewMaxY;
+
+        private static void UpdateView()
+        {
+            int frame = Time.frameCount;
+            if (frame == viewFrame)
+                return;
+            viewFrame = frame;
+
+            viewCamera = Camera.main;
+            viewOrthographic = viewCamera != null && viewCamera.orthographic;
+            if (!viewOrthographic)
+                return;
+
+            Vector3 a = viewCamera.ViewportToWorldPoint(new Vector3(-0.05f, -0.05f, 0f));
+            Vector3 b = viewCamera.ViewportToWorldPoint(new Vector3(1.05f, 1.05f, 0f));
+            viewMinX = Mathf.Min(a.x, b.x); viewMaxX = Mathf.Max(a.x, b.x);
+            viewMinY = Mathf.Min(a.y, b.y); viewMaxY = Mathf.Max(a.y, b.y);
+        }
+
         private bool IsInCurrentView()
         {
             if (selectable != null && selectable.IsSelected)
                 return true;
 
-            var cam = Camera.main;
+            UpdateView();
+            var cam = viewCamera;
             if (cam == null)
                 return true;
 
-            Vector3 viewport = cam.WorldToViewportPoint(transform.position);
+            Vector3 pos = transform.position;
+            if (viewOrthographic)
+                return pos.x >= viewMinX && pos.x <= viewMaxX && pos.y >= viewMinY && pos.y <= viewMaxY;
+
+            Vector3 viewport = cam.WorldToViewportPoint(pos);
             return viewport.z > 0f &&
                 viewport.x >= -0.05f && viewport.x <= 1.05f &&
                 viewport.y >= -0.05f && viewport.y <= 1.05f;
@@ -792,15 +862,14 @@ namespace StoringWhat
         {
             foreach (var line in lines.Values) { line.amount = 0f; line.mass = 0f; }
 
-            if (itemComponentCache.Count > 8192)
-                itemComponentCache.Clear();
-
+            int itemCount = 0;
             foreach (var storage in storages)
             {
                 if (storage == null || storage.items == null) continue;
                 foreach (var item in storage.items)
                 {
                     if (item == null) continue;
+                    itemCount++;
 
                     int itemId = item.GetInstanceID();
                     if (!itemComponentCache.TryGetValue(itemId, out var cache) || cache.id == null || cache.pe == null)
@@ -842,6 +911,10 @@ namespace StoringWhat
                 }
             }
 
+            // Drop entries of items that have left; the ones still here are re-cached next refresh.
+            if (itemComponentCache.Count > itemCount * 2 + 64)
+                itemComponentCache.Clear();
+
             if (!suppressFilterStatusTags && StoringWhatOptions.Current.ShowFilters)
             {
                 if (filterTagsDirty)
@@ -874,12 +947,16 @@ namespace StoringWhat
             var opts = StoringWhatOptions.Current;
             int max = Mathf.Clamp(opts.MaxLines, 1, 30);
             int count = Mathf.Min(sorted.Count, max);
-            string color = NormalizeColor(opts.ItemTextColor);
+            string color = CurrentColor(opts.ItemTextColor);
 
             for (int i = 0; i < count; i++)
             {
                 var line = sorted[i];
+                if (line.text != null && line.textAmount == line.amount && ReferenceEquals(line.textColor, color))
+                    continue;
                 line.text = FormatLine(line.name, line.kind, line.amount, color);
+                line.textAmount = line.amount;
+                line.textColor = color;
             }
 
             // Same item types in the same order: the text is read live, nothing to re-add.
@@ -892,7 +969,12 @@ namespace StoringWhat
             {
                 wantExtra = MoreStatus;
                 int rest = sorted.Count - count;
-                extra.text = "<color=#" + color + ">+" + rest + " more item type" + (rest == 1 ? "" : "s") + "</color>";
+                if (extra.text == null || extra.textAmount != rest || !ReferenceEquals(extra.textColor, color))
+                {
+                    extra.text = "<color=#" + color + ">+" + rest + " more item type" + (rest == 1 ? "" : "s") + "</color>";
+                    extra.textAmount = rest;
+                    extra.textColor = color;
+                }
             }
 
             if (same && wantExtra == extraStatus) return;
