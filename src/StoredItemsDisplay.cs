@@ -229,6 +229,11 @@ namespace StoringWhat
             "Organic", "Liquifiable", "Solid", "Liquid", "Gas",
         };
 
+        private static readonly string[] ForcedUnitPrefabNameTokens =
+        {
+            "OxygenMask", "AtmoSuit", "LeadSuit", "JetSuit", "JetPack",
+        };
+
         private static readonly HashSet<Tag> unitTypeTags = new HashSet<Tag>();
         private static readonly HashSet<Tag> massCategoryTags = new HashSet<Tag>();
         private static bool unitTypeTagsResolved;
@@ -379,9 +384,30 @@ namespace StoringWhat
         {
             if (source != null && source.GetComponent<Edible>() != null)
                 return AmountKind.Calories;
+            if (IsForcedUnitTypeItem(source, id))
+                return AmountKind.Units;
             if (id != null && IsExplicitUnitType(id))
                 return AmountKind.Units;
             return AmountKind.Mass;
+        }
+
+        private static bool IsForcedUnitTypeItem(GameObject source, KPrefabID id)
+        {
+            string prefabTagName = id != null ? id.PrefabTag.Name : null;
+            if (!string.IsNullOrEmpty(prefabTagName))
+                for (int i = 0; i < ForcedUnitPrefabNameTokens.Length; i++)
+                    if (prefabTagName.IndexOf(ForcedUnitPrefabNameTokens[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+
+            string objectName = source != null ? source.name : null;
+            if (string.IsNullOrEmpty(objectName))
+                return false;
+
+            for (int i = 0; i < ForcedUnitPrefabNameTokens.Length; i++)
+                if (objectName.IndexOf(ForcedUnitPrefabNameTokens[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+
+            return false;
         }
 
         private static bool IsDisplayableFilterTag(Tag tag)
